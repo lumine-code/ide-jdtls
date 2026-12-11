@@ -62,14 +62,14 @@ describe("ide-jdtls server discovery and installation", () => {
       spyOn(server, "javaMajorVersion").and.resolveTo(major);
       expect(await server.validateJava(process.execPath)).toEqual({ major });
     });
-  it("finds native PATH files and skips directories", () => {
+  it("finds native PATH files and skips directories", async () => {
     expect(
-      findOnPath(path.basename(process.execPath, path.extname(process.execPath)), {
+      await findOnPath(path.basename(process.execPath, path.extname(process.execPath)), {
         PATH: path.dirname(process.execPath),
       }),
-    ).toBeTruthy();
+    ).toBe(process.execPath);
     fs.mkdirSync(path.join(fixture.rootPath, "java"));
-    expect(findOnPath("java", { PATH: fixture.rootPath })).toBeNull();
+    expect(await findOnPath("java", { PATH: fixture.rootPath })).toBeNull();
   });
   it("continues past an older Java on PATH to a supported runtime", async () => {
     const oldDirectory = path.join(fixture.rootPath, "old"),
@@ -126,6 +126,51 @@ describe("ide-jdtls server discovery and installation", () => {
         path.join(fixture.rootPath, "missing"),
       ),
     ).toBeRejected();
+  });
+  it("resolves a PATH wrapper to its distribution after JDTLS_HOME", async () => {
+    const home = path.join(fixture.rootPath, "home");
+    const distribution = path.join(fixture.rootPath, "distribution");
+    for (const directory of [home, distribution]) fakeDistribution(directory);
+    const bin = path.join(distribution, "bin");
+    fs.mkdirSync(bin);
+    const name = process.platform === "win32" ? "jdtls.exe" : "jdtls";
+    fs.writeFileSync(path.join(bin, name), "PATH wrapper", { mode: 0o755 });
+    const linkedBin = path.join(fixture.rootPath, "path-entry");
+    fs.symlinkSync(bin, linkedBin, "junction");
+
+    const context = resolutionContext();
+    expect(
+      (await server.resolveDirectory(context, "", { JDTLS_HOME: home, PATH: linkedBin }))?.path,
+    ).toBe(home);
+    expect((await server.resolveDirectory(context, "", { PATH: linkedBin }))?.path).toBe(
+      distribution,
+    );
+  });
+  it("does not resolve a late PATH wrapper after discovery is canceled", async () => {
+    const controller = new AbortController();
+    const reason = new DOMException("Startup canceled", "AbortError");
+    const wrapper = path.join(fixture.rootPath, "retired-wrapper");
+    const directory = Promise.withResolvers();
+    const findExecutables = jasmine.createSpy("findExecutables").and.returnValue(directory.promise);
+    const realpath = spyOn(fs.promises, "realpath").and.callThrough();
+    const env = { PATH: fixture.rootPath };
+    const pending = server.systemDirectories(
+      {
+        resolver: { findExecutables },
+        signal: controller.signal,
+      },
+      env,
+    );
+
+    controller.abort(reason);
+    directory.resolve([wrapper]);
+    await expectAsync(pending).toBeRejectedWith(reason);
+    expect(findExecutables).toHaveBeenCalledOnceWith("jdtls", {
+      env,
+      platform: process.platform,
+      signal: controller.signal,
+    });
+    expect(realpath).not.toHaveBeenCalledWith(wrapper);
   });
   it("selects the published configuration for every supported architecture", async () => {
     fakeDistribution(fixture.configDirPath);

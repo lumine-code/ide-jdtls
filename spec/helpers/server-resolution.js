@@ -18,13 +18,9 @@ function resolutionContext(context = {}) {
   };
 }
 
-function findOnPath(name, env = process.env) {
-  return (
-    resolutionContext().resolver.findExecutables(name, {
-      env,
-      allowShellWrapper: name === "roslyn-language-server",
-    })[0] || null
-  );
+async function findOnPath(name, env = process.env) {
+  const [executable] = await resolutionContext().resolver.findExecutables(name, { env });
+  return executable ?? null;
 }
 
 module.exports = { resolutionContext, findOnPath };
