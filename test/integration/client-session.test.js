@@ -1,15 +1,10 @@
-const { describe, after, beforeEach, afterEach, it } = require("node:test");
+const { after, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { Point } = require("lumine");
-const path = require("node:path");
 const { createProject, removeProject, position } = require("../../spec/helpers/project");
 const sessionTrace = require("../../spec/helpers/session-trace");
-const serverDirectory = process.env.JDTLS_HOME;
-const javaPath =
-  process.env.JAVA_LSP_PATH ||
-  (process.env.JAVA_HOME &&
-    path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java"));
-const liveSuite = serverDirectory && javaPath ? describe : describe.skip;
+const { serverDirectory, javaPath, liveSuite } = require("../../spec/helpers/environment");
+
 const until = (check, label) => globalThis.conditionPromise(check, label, 120000, 25);
 
 liveSuite("ide-jdtls actual editor routing", () => {

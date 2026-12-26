@@ -1,4 +1,4 @@
-const { describe, beforeEach, afterEach, it } = require("node:test");
+const { beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -6,14 +6,8 @@ const { LiveLspClient } = require("../../spec/helpers/live-lsp-client");
 const { createProject, removeProject } = require("../../spec/helpers/project");
 const { exerciseServer } = require("../../spec/helpers/exercise-server");
 
-const serverDirectory = process.env.JDTLS_HOME;
-const javaPath =
-  process.env.JAVA_LSP_PATH ||
-  (process.env.JAVA_HOME &&
-    path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java"));
-if (process.env.REQUIRE_JDTLS && (!serverDirectory || !javaPath))
-  throw new Error("CI requires a real JDT LS distribution and Java runtime.");
-const liveSuite = serverDirectory && javaPath ? describe : describe.skip;
+const { serverDirectory, javaPath, liveSuite } = require("../../spec/helpers/environment");
+
 liveSuite("ide-jdtls real JDT LS protocol", () => {
   let fixture, client, adapter, edge;
 
