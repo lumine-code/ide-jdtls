@@ -1,7 +1,10 @@
-const { resolutionContext, findOnPath } = require("./helpers/server-resolution");
+const { describe, beforeEach, afterEach, it, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const { resolutionContext, findOnPath } = require("../../spec/helpers/server-resolution");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createProject, removeProject } = require("./helpers/project");
+const { createProject, removeProject } = require("../../spec/helpers/project");
 
 const fakeDistribution = (directory) => {
   fs.mkdirSync(path.join(directory, "plugins"), { recursive: true });
@@ -24,54 +27,56 @@ const fakeDistribution = (directory) => {
 describe("ide-jdtls server discovery and installation", () => {
   let fixture, server;
   beforeEach(async () => {
-    jasmine.useRealClock();
     fixture = createProject();
     await lumine.packages.activatePackage("ide-jdtls");
-    server = require("../lib/server");
+    server = require("../../lib/server");
   });
   afterEach(async () => {
     await lumine.packages.deactivatePackage("ide-jdtls");
     removeProject(fixture.rootPath);
   });
-  it("requires a supported runtime and validates explicit selections before switching", async () => {
-    spyOn(server, "javaMajorVersion").and.resolveTo(25);
-    expect(
+  it("requires a supported runtime and validates explicit selections before switching", async (t) => {
+    t.mock.method(server, "javaMajorVersion", async () => 25);
+    assert.equal(
       (await server.resolveJava(resolutionContext(), process.execPath, { PATH: "" }))?.path ?? null,
-    ).toBe(process.execPath);
-    await expectAsync(server.resolveJava(resolutionContext(), fixture.rootPath)).toBeRejected();
-    await expectAsync(
-      server.resolveJava(resolutionContext(), "relative/java"),
-    ).toBeRejectedWithError(/absolute/);
-    server.javaMajorVersion.and.resolveTo(17);
-    await expectAsync(
-      server.resolveJava(resolutionContext(), process.execPath),
-    ).toBeRejectedWithError(/Java 25/);
-    expect(
+      process.execPath,
+    );
+    await assert.rejects(server.resolveJava(resolutionContext(), fixture.rootPath));
+    await assert.rejects(server.resolveJava(resolutionContext(), "relative/java"), {
+      message: /absolute/,
+    });
+    server.javaMajorVersion.mock.mockImplementation(async () => 17);
+    await assert.rejects(server.resolveJava(resolutionContext(), process.execPath), {
+      message: /Java 25/,
+    });
+    assert.equal(
       (await server.resolveJava(resolutionContext(), "", { PATH: "" }))?.path ?? null,
-    ).toBeNull();
+      null,
+    );
   });
   for (const major of [21, 24])
-    it(`rejects Java ${major} before starting JDT LS`, async () => {
-      spyOn(server, "javaMajorVersion").and.resolveTo(major);
-      await expectAsync(server.validateJava(process.execPath)).toBeRejectedWithError(
-        `Eclipse JDT LS requires Java 25 or newer; found Java ${major}.`,
-      );
+    it(`rejects Java ${major} before starting JDT LS`, async (t) => {
+      t.mock.method(server, "javaMajorVersion", async () => major);
+      await assert.rejects(server.validateJava(process.execPath), {
+        message: `Eclipse JDT LS requires Java 25 or newer; found Java ${major}.`,
+      });
     });
   for (const major of [25, 27])
-    it(`accepts Java ${major} for JDT LS`, async () => {
-      spyOn(server, "javaMajorVersion").and.resolveTo(major);
-      expect(await server.validateJava(process.execPath)).toEqual({ major });
+    it(`accepts Java ${major} for JDT LS`, async (t) => {
+      t.mock.method(server, "javaMajorVersion", async () => major);
+      assert.deepEqual(await server.validateJava(process.execPath), { major });
     });
   it("finds native PATH files and skips directories", async () => {
-    expect(
+    assert.equal(
       await findOnPath(path.basename(process.execPath, path.extname(process.execPath)), {
         PATH: path.dirname(process.execPath),
       }),
-    ).toBe(process.execPath);
+      process.execPath,
+    );
     fs.mkdirSync(path.join(fixture.rootPath, "java"));
-    expect(await findOnPath("java", { PATH: fixture.rootPath })).toBeNull();
+    assert.equal(await findOnPath("java", { PATH: fixture.rootPath }), null);
   });
-  it("continues past an older Java on PATH to a supported runtime", async () => {
+  it("continues past an older Java on PATH to a supported runtime", async (t) => {
     const oldDirectory = path.join(fixture.rootPath, "old"),
       newDirectory = path.join(fixture.rootPath, "new");
     const name = process.platform === "win32" ? "java.exe" : "java";
@@ -79,16 +84,17 @@ describe("ide-jdtls server discovery and installation", () => {
       fs.mkdirSync(directory);
       fs.copyFileSync(process.execPath, path.join(directory, name));
     }
-    spyOn(server, "javaMajorVersion").and.callFake(async (command) =>
+    t.mock.method(server, "javaMajorVersion", async (command) =>
       command.startsWith(oldDirectory) ? 24 : 25,
     );
-    expect(
+    assert.equal(
       (
         await server.resolveJava(resolutionContext(), "", {
           PATH: `${oldDirectory}${path.delimiter}${newDirectory}`,
         })
       )?.path ?? null,
-    ).toBe(path.join(newDirectory, name));
+      path.join(newDirectory, name),
+    );
   });
   it("prefers an explicit distribution, then managed, then JDTLS_HOME", async () => {
     const explicit = path.join(fixture.rootPath, "explicit"),
@@ -98,34 +104,37 @@ describe("ide-jdtls server discovery and installation", () => {
     const installed = {
       modulePath: path.join(managed, "plugins", "org.eclipse.equinox.launcher_1.jar"),
     };
-    expect(
+    assert.equal(
       (
         await server.resolveDirectory(resolutionContext({ managedServer: installed }), explicit, {
           JDTLS_HOME: system,
         })
       )?.path ?? null,
-    ).toBe(explicit);
-    expect(
+      explicit,
+    );
+    assert.equal(
       (
         await server.resolveDirectory(resolutionContext({ managedServer: installed }), "", {
           JDTLS_HOME: system,
         })
       )?.path ?? null,
-    ).toBe(managed);
-    expect(
+      managed,
+    );
+    assert.equal(
       (
         await server.resolveDirectory(resolutionContext({ managedServer: null }), "", {
           JDTLS_HOME: system,
           PATH: "",
         })
       )?.path ?? null,
-    ).toBe(system);
-    await expectAsync(
+      system,
+    );
+    await assert.rejects(
       server.resolveDirectory(
         resolutionContext({ managedServer: installed }),
         path.join(fixture.rootPath, "missing"),
       ),
-    ).toBeRejected();
+    );
   });
   it("resolves a PATH wrapper to its distribution after JDTLS_HOME", async () => {
     const home = path.join(fixture.rootPath, "home");
@@ -139,20 +148,22 @@ describe("ide-jdtls server discovery and installation", () => {
     fs.symlinkSync(bin, linkedBin, "junction");
 
     const context = resolutionContext();
-    expect(
+    assert.equal(
       (await server.resolveDirectory(context, "", { JDTLS_HOME: home, PATH: linkedBin }))?.path,
-    ).toBe(home);
-    expect((await server.resolveDirectory(context, "", { PATH: linkedBin }))?.path).toBe(
+      home,
+    );
+    assert.equal(
+      (await server.resolveDirectory(context, "", { PATH: linkedBin }))?.path,
       distribution,
     );
   });
-  it("does not resolve a late PATH wrapper after discovery is canceled", async () => {
+  it("does not resolve a late PATH wrapper after discovery is canceled", async (t) => {
     const controller = new AbortController();
     const reason = new DOMException("Startup canceled", "AbortError");
     const wrapper = path.join(fixture.rootPath, "retired-wrapper");
     const directory = Promise.withResolvers();
-    const findExecutables = jasmine.createSpy("findExecutables").and.returnValue(directory.promise);
-    const realpath = spyOn(fs.promises, "realpath").and.callThrough();
+    const findExecutables = mock.fn(() => directory.promise);
+    const realpath = t.mock.method(fs.promises, "realpath");
     const env = { PATH: fixture.rootPath };
     const pending = server.systemDirectories(
       {
@@ -164,13 +175,21 @@ describe("ide-jdtls server discovery and installation", () => {
 
     controller.abort(reason);
     directory.resolve([wrapper]);
-    await expectAsync(pending).toBeRejectedWith(reason);
-    expect(findExecutables).toHaveBeenCalledOnceWith("jdtls", {
-      env,
-      platform: process.platform,
-      signal: controller.signal,
-    });
-    expect(realpath).not.toHaveBeenCalledWith(wrapper);
+    await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
+    assert.deepEqual(
+      findExecutables.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "jdtls",
+          {
+            env,
+            platform: process.platform,
+            signal: controller.signal,
+          },
+        ],
+      ],
+    );
+    assert.ok(!realpath.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [wrapper])));
   });
   it("selects the published configuration for every supported architecture", async () => {
     fakeDistribution(fixture.configDirPath);
@@ -181,79 +200,83 @@ describe("ide-jdtls server discovery and installation", () => {
       ["darwin", "x64", "config_mac"],
       ["darwin", "arm64", "config_mac_arm"],
     ])
-      expect(
+      assert.equal(
         (await server.distribution(fixture.configDirPath, platform, arch)).sharedConfiguration,
-      ).toBe(path.join(fixture.configDirPath, expected));
-    await expectAsync(
-      server.distribution(fixture.configDirPath, "win32", "arm64"),
-    ).toBeRejectedWithError(/no supported configuration/);
+        path.join(fixture.configDirPath, expected),
+      );
+    await assert.rejects(server.distribution(fixture.configDirPath, "win32", "arm64"), {
+      message: /no supported configuration/,
+    });
   });
   it("uses an explicit distribution without reading a corrupt managed installation", async () => {
     fakeDistribution(fixture.configDirPath);
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("Corrupt managed record");
+    const getManagedServer = mock.fn(() => {
+      throw new Error("Corrupt managed record");
+    });
     const context = resolutionContext({ ...fixture, getManagedServer });
-    expect((await server.resolveDirectory(context, fixture.configDirPath)).path).toBe(
+    assert.equal(
+      (await server.resolveDirectory(context, fixture.configDirPath)).path,
       fixture.configDirPath,
     );
-    expect(getManagedServer).not.toHaveBeenCalled();
-    await expectAsync(server.resolveDirectory(context)).toBeRejectedWithError(
-      "Corrupt managed record",
-    );
+    assert.equal(getManagedServer.mock.callCount(), 0);
+    await assert.rejects(server.resolveDirectory(context), { message: "Corrupt managed record" });
   });
   it("isolates project and window locks while keeping restarts on the same caches", () => {
     const first = server.cachePaths(fixture.configDirPath, fixture.rootPath, "window-a");
-    expect(server.cachePaths(fixture.configDirPath, fixture.rootPath, "window-a")).toEqual(first);
-    expect(server.cachePaths(fixture.configDirPath, fixture.rootPath, "window-b").data).not.toBe(
+    assert.deepEqual(server.cachePaths(fixture.configDirPath, fixture.rootPath, "window-a"), first);
+    assert.notEqual(
+      server.cachePaths(fixture.configDirPath, fixture.rootPath, "window-b").data,
       first.data,
     );
-    expect(
+    assert.notEqual(
       server.cachePaths(fixture.configDirPath, path.join(fixture.rootPath, "other"), "window-a")
         .data,
-    ).not.toBe(first.data);
-    expect(first.data.startsWith(fixture.rootPath)).toBe(false);
+      first.data,
+    );
+    assert.equal(first.data.startsWith(fixture.rootPath), false);
   });
-  it("launches the JAR with read-only shared configuration and removes inherited socket variables", async () => {
+  it("launches the JAR with read-only shared configuration and removes inherited socket variables", async (t) => {
     fakeDistribution(fixture.configDirPath);
-    spyOn(server, "javaMajorVersion").and.resolveTo(25);
+    t.mock.method(server, "javaMajorVersion", async () => 25);
     const launch = await server.resolveServer(resolutionContext(fixture), {
       serverDirectory: fixture.configDirPath,
       javaPath: process.execPath,
       maxHeap: 512,
     });
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.transport).toBe("stdio");
-    expect(launch.args).toContain("-Xmx512m");
-    expect(launch.args).toContain("-Dosgi.sharedConfiguration.area.readOnly=true");
-    expect(launch.args).toContain("-Djdk.xml.totalEntitySizeLimit=0");
-    expect(Object.hasOwn(launch.env, "CLIENT_PORT")).toBe(true);
-    expect(launch.env.CLIENT_PORT).toBeUndefined();
-    expect(server.javaMajorVersion.calls.count()).toBe(1);
+    assert.equal(launch.command, process.execPath);
+    assert.equal(launch.transport, "stdio");
+    assert.ok(launch.args.includes("-Xmx512m"));
+    assert.ok(launch.args.includes("-Dosgi.sharedConfiguration.area.readOnly=true"));
+    assert.ok(launch.args.includes("-Djdk.xml.totalEntitySizeLimit=0"));
+    assert.equal(Object.hasOwn(launch.env, "CLIENT_PORT"), true);
+    assert.equal(launch.env.CLIENT_PORT, undefined);
+    assert.equal(server.javaMajorVersion.mock.callCount(), 1);
   });
-  it("selects the latest stable milestone numerically", async () => {
-    spyOn(server, "fetchText").and.resolveTo(
-      '<a href="/jdtls/milestones/1.9.0">old</a><a href="/jdtls/milestones/1.61.0">new</a><a href="snapshots">preview</a>',
-    );
-    expect(await server.latestServerVersion()).toBe("1.61.0");
-    expect(() => server.stableVersion("1.62.0-SNAPSHOT")).toThrowError(/stable/);
+  it("selects the latest stable milestone numerically", async (t) => {
+    const fetchTextResult =
+      '<a href="/jdtls/milestones/1.9.0">old</a><a href="/jdtls/milestones/1.61.0">new</a><a href="snapshots">preview</a>';
+    t.mock.method(server, "fetchText", async () => fetchTextResult);
+    assert.equal(await server.latestServerVersion(), "1.61.0");
+    assert.throws(() => server.stableVersion("1.62.0-SNAPSHOT"), { message: /stable/ });
   });
 
-  it("does not send an already canceled metadata request", async () => {
+  it("does not send an already canceled metadata request", async (t) => {
     const controller = new AbortController();
     const reason = new DOMException("Installation canceled", "AbortError");
     controller.abort(reason);
-    const request = spyOn(global, "fetch").and.resolveTo({ ok: true, text: async () => "stale" });
-    await expectAsync(
+    const fetchResult = { ok: true, text: async () => "stale" };
+    const request = t.mock.method(global, "fetch", async () => fetchResult);
+    await assert.rejects(
       server.fetchText("https://fixture/eclipse", { signal: controller.signal }),
-    ).toBeRejectedWith(reason);
-    expect(request).not.toHaveBeenCalled();
+      (error) => isDeepStrictEqual(error, reason),
+    );
+    assert.equal(request.mock.callCount(), 0);
   });
 
-  it("cancels a pending metadata request with the installation signal", async () => {
+  it("cancels a pending metadata request with the installation signal", async (t) => {
     const controller = new AbortController();
     let received;
-    spyOn(global, "fetch").and.callFake((_url, options) => {
+    t.mock.method(global, "fetch", (_url, options) => {
       received = options?.signal;
       if (!received) return Promise.resolve({ ok: true, text: async () => "stale" });
       return new Promise((_resolve, reject) => {
@@ -263,33 +286,34 @@ describe("ide-jdtls server discovery and installation", () => {
     const pending = server.fetchText("https://fixture/eclipse", { signal: controller.signal });
     const reason = new DOMException("Installation canceled", "AbortError");
     controller.abort(reason);
-    await expectAsync(pending).toBeRejectedWith(reason);
-    expect(received?.aborted).toBe(true);
+    await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
+    assert.equal(received?.aborted, true);
   });
 
-  it("rejects a canceled response body even if the mocked transport ignores cancellation", async () => {
+  it("rejects a canceled response body even if the mocked transport ignores cancellation", async (t) => {
     const controller = new AbortController();
     let finishBody, startedBody;
     const reading = new Promise((resolve) => (startedBody = resolve));
-    spyOn(global, "fetch").and.resolveTo({
+    const fetchResult = {
       ok: true,
       text: () => {
         startedBody();
         return new Promise((resolve) => (finishBody = resolve));
       },
-    });
+    };
+    t.mock.method(global, "fetch", async () => fetchResult);
     const pending = server.fetchText("https://fixture/eclipse", { signal: controller.signal });
     await reading;
     const reason = new DOMException("Installation canceled", "AbortError");
     controller.abort(reason);
     finishBody("obsolete body");
-    await expectAsync(pending).toBeRejectedWith(reason);
+    await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
   });
 
-  it("bounds pending metadata transfers with a thirty-second timeout", async () => {
+  it("bounds pending metadata transfers with a thirty-second timeout", async (t) => {
     const timeout = new AbortController();
-    const timer = spyOn(AbortSignal, "timeout").and.returnValue(timeout.signal);
-    spyOn(global, "fetch").and.callFake((_url, options) => {
+    const timer = t.mock.method(AbortSignal, "timeout", () => timeout.signal);
+    t.mock.method(global, "fetch", (_url, options) => {
       const signal = options?.signal;
       if (!signal) return Promise.resolve({ ok: true, text: async () => "stale" });
       return new Promise((_resolve, reject) => {
@@ -299,88 +323,92 @@ describe("ide-jdtls server discovery and installation", () => {
     const pending = server.fetchText("https://fixture/eclipse");
     const reason = new DOMException("Metadata timed out", "TimeoutError");
     timeout.abort(reason);
-    await expectAsync(pending).toBeRejectedWith(reason);
-    expect(timer).toHaveBeenCalledWith(30000);
+    await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
+    assert.ok(timer.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [30000])));
   });
 
-  it("passes the API signal through milestone and archive metadata lookups", async () => {
+  it("passes the API signal through milestone and archive metadata lookups", async (t) => {
     const controller = new AbortController();
-    const fetchText = spyOn(server, "fetchText").and.resolveTo('<a href="1.61.0/">stable</a>');
+    const fetchTextResult = '<a href="1.61.0/">stable</a>';
+    const fetchText = t.mock.method(server, "fetchText", async () => fetchTextResult);
     const api = { signal: controller.signal };
-    expect(await server.latestServerVersion(api)).toBe("1.61.0");
-    expect(fetchText.calls.mostRecent().args[1]?.signal).toBe(controller.signal);
-    fetchText.and.callFake(async (_url, options) => {
-      expect(options?.signal?.aborted).toBe(false);
+    assert.equal(await server.latestServerVersion(api), "1.61.0");
+    assert.equal(fetchText.mock.calls.at(-1).arguments[1]?.signal, controller.signal);
+    fetchText.mock.mockImplementation(async (_url, options) => {
+      assert.equal(options?.signal?.aborted, false);
       controller.abort(new DOMException("Installation canceled", "AbortError"));
       return "jdt-language-server-1.61.0-202609031315.tar.gz";
     });
-    api.downloadFile = jasmine.createSpy("downloadFile");
-    api.setServerInstallationStatus = jasmine.createSpy("setStatus");
-    await expectAsync(
+    api.downloadFile = mock.fn();
+    api.setServerInstallationStatus = mock.fn();
+    await assert.rejects(
       server.installServer({ storagePath: fixture.configDirPath, version: "1.61.0", api }),
-    ).toBeRejectedWith(controller.signal.reason);
-    expect(api.downloadFile).not.toHaveBeenCalled();
-    expect(api.setServerInstallationStatus).not.toHaveBeenCalled();
+      (error) => isDeepStrictEqual(error, controller.signal.reason),
+    );
+    assert.equal(api.downloadFile.mock.callCount(), 0);
+    assert.equal(api.setServerInstallationStatus.mock.callCount(), 0);
   });
 
-  it("does not resume an installation from a canceled checksum lookup", async () => {
+  it("does not resume an installation from a canceled checksum lookup", async (t) => {
     const controller = new AbortController();
     const reason = new DOMException("Checksum read canceled", "AbortError");
-    spyOn(server, "fetchText").and.callFake(async (url) => {
+    t.mock.method(server, "fetchText", async (url) => {
       if (url.endsWith("latest.txt")) return "jdt-language-server-1.61.0-202609031315.tar.gz";
       controller.abort(reason);
       return "a".repeat(64);
     });
     const api = {
       signal: controller.signal,
-      downloadFile: jasmine.createSpy("downloadFile"),
-      setServerInstallationStatus: jasmine.createSpy("setStatus"),
+      downloadFile: mock.fn(),
+      setServerInstallationStatus: mock.fn(),
     };
-    await expectAsync(
+    await assert.rejects(
       server.installServer({ storagePath: fixture.configDirPath, version: "1.61.0", api }),
-    ).toBeRejectedWith(reason);
-    expect(api.downloadFile).not.toHaveBeenCalled();
-    expect(api.setServerInstallationStatus).not.toHaveBeenCalled();
+      (error) => isDeepStrictEqual(error, reason),
+    );
+    assert.equal(api.downloadFile.mock.callCount(), 0);
+    assert.equal(api.setServerInstallationStatus.mock.callCount(), 0);
   });
-  it("requires the official digest and preserves the complete distribution tree", async () => {
+  it("requires the official digest and preserves the complete distribution tree", async (t) => {
     const archive = "jdt-language-server-1.61.0-202609031315.tar.gz",
       checksum = "a".repeat(64);
-    spyOn(server, "fetchText").and.callFake(async (url) =>
+    t.mock.method(server, "fetchText", async (url) =>
       url.endsWith("latest.txt") ? archive : checksum,
     );
-    const downloadFile = jasmine
-      .createSpy("downloadFile")
-      .and.callFake(async (_url, directory) => fakeDistribution(directory));
+    const downloadFile = mock.fn(async (_url, directory) => fakeDistribution(directory));
     const installed = await server.installServer({
       storagePath: fixture.configDirPath,
       version: "1.61.0",
       api: { downloadFile, setServerInstallationStatus() {} },
     });
-    expect(downloadFile.calls.mostRecent().args[2]).toEqual({
+    assert.deepEqual(downloadFile.mock.calls.at(-1).arguments[2], {
       type: "gzip-tar",
       digest: `sha256:${checksum}`,
     });
-    expect(installed.module).toBe(path.join("plugins", "org.eclipse.equinox.launcher_1.jar"));
-    expect(fs.existsSync(path.join(fixture.configDirPath, "config_linux_arm", "config.ini"))).toBe(
+    assert.equal(installed.module, path.join("plugins", "org.eclipse.equinox.launcher_1.jar"));
+    assert.equal(
+      fs.existsSync(path.join(fixture.configDirPath, "config_linux_arm", "config.ini")),
       true,
     );
   });
-  it("refuses unexpected archive names and absent checksums before downloading", async () => {
-    spyOn(server, "fetchText").and.resolveTo("../malicious.tar.gz");
+  it("refuses unexpected archive names and absent checksums before downloading", async (t) => {
+    t.mock.method(server, "fetchText", async () => "../malicious.tar.gz");
     const api = {
-      downloadFile: jasmine.createSpy("downloadFile"),
+      downloadFile: mock.fn(),
       setServerInstallationStatus() {},
     };
-    await expectAsync(
+    await assert.rejects(
       server.installServer({ storagePath: fixture.configDirPath, version: "1.61.0", api }),
-    ).toBeRejectedWithError(/archive name/);
-    server.fetchText.and.callFake(async (url) =>
+      { message: /archive name/ },
+    );
+    server.fetchText.mock.mockImplementation(async (url) =>
       url.endsWith("latest.txt") ? "jdt-language-server-1.61.0-202609031315.tar.gz" : "missing",
     );
-    await expectAsync(
+    await assert.rejects(
       server.installServer({ storagePath: fixture.configDirPath, version: "1.61.0", api }),
-    ).toBeRejectedWithError(/SHA256/);
-    expect(api.downloadFile).not.toHaveBeenCalled();
+      { message: /SHA256/ },
+    );
+    assert.equal(api.downloadFile.mock.callCount(), 0);
   });
 });
 
@@ -388,7 +416,7 @@ describe("ide-jdtls service edges and settings", () => {
   let main, adapter, edge, cleanup;
   beforeEach(async () => {
     main = (await lumine.packages.activatePackage("ide-jdtls")).mainModule;
-    cleanup = jasmine.createSpy("cleanup");
+    cleanup = mock.fn();
     edge = main.consumeIde({
       registerAdapter(value) {
         adapter = value;
@@ -408,15 +436,18 @@ describe("ide-jdtls service edges and settings", () => {
     await lumine.packages.deactivatePackage("ide-jdtls");
   });
   it("registers only Java and leaves unsupported client lenses unavailable", () => {
-    expect(adapter.grammarScopes).toEqual(["source.java"]);
-    expect(adapter.isFeatureAvailable("codeLens")).toBe(false);
-    expect(require("../package.json").configSchema.features.properties.codeLens).toBeUndefined();
-    expect(main.provideBackgroundTips().packageName).toBe("ide-jdtls");
+    assert.deepEqual(adapter.grammarScopes, ["source.java"]);
+    assert.equal(adapter.isFeatureAvailable("codeLens"), false);
+    assert.equal(
+      require("../../package.json").configSchema.features.properties.codeLens,
+      undefined,
+    );
+    assert.equal(main.provideBackgroundTips().packageName, "ide-jdtls");
     edge.dispose();
-    expect(cleanup).toHaveBeenCalled();
+    assert.notEqual(cleanup.mock.callCount(), 0);
   });
   it("preserves build defaults while enabling standard signature help", () => {
-    expect(adapter.getSettings()).toEqual({
+    assert.deepEqual(adapter.getSettings(), {
       java: {
         signatureHelp: { enabled: true },
         referencesCodeLens: { enabled: false },
@@ -424,45 +455,46 @@ describe("ide-jdtls service edges and settings", () => {
         format: { onType: { enabled: true } },
       },
     });
-    expect(adapter.getSettings().java.configuration).toBeUndefined();
-    expect(
+    assert.equal(adapter.getSettings().java.configuration, undefined);
+    assert.equal(
       adapter.getInitializationOptions().extendedClientCapabilities.classFileContentsSupport,
-    ).toBe(false);
+      false,
+    );
   });
   it("sends supported overrides as Java settings", () => {
     lumine.config.set("ide-jdtls.parameterHints", "all");
     lumine.config.set("ide-jdtls.buildConfigurationUpdates", "automatic");
     lumine.config.set("ide-jdtls.formatterProfileUrl", "https://example.com/formatter.xml");
     lumine.config.set("ide-jdtls.formatterProfile", "Team");
-    expect(adapter.getSettings().java.inlayHints.parameterNames.enabled).toBe("all");
-    expect(adapter.getSettings().java.configuration.updateBuildConfiguration).toBe("automatic");
-    expect(adapter.getSettings().java.format.settings).toEqual({
+    assert.equal(adapter.getSettings().java.inlayHints.parameterNames.enabled, "all");
+    assert.equal(adapter.getSettings().java.configuration.updateBuildConfiguration, "automatic");
+    assert.deepEqual(adapter.getSettings().java.format.settings, {
       url: "https://example.com/formatter.xml",
       profile: "Team",
     });
-    expect(adapter.getWorkspaceConfiguration).toBeUndefined();
+    assert.equal(adapter.getWorkspaceConfiguration, undefined);
   });
   it("cleans up provider edges independently and reacquires the generation after reload", async () => {
-    const secondCleanup = jasmine.createSpy("secondCleanup");
+    const secondCleanup = mock.fn();
     const second = main.consumeIde({
       registerAdapter() {
         return { dispose: secondCleanup };
       },
     });
     edge.dispose();
-    expect(secondCleanup).not.toHaveBeenCalled();
+    assert.equal(secondCleanup.mock.callCount(), 0);
     second.dispose();
     const packagePath = lumine.packages.getActivePackage("ide-jdtls").path;
     await lumine.packages.deactivatePackage("ide-jdtls");
     await lumine.packages.unloadPackage("ide-jdtls");
     await lumine.packages.loadPackage(packagePath);
     const current = (await lumine.packages.activatePackage("ide-jdtls")).mainModule;
-    expect(current).not.toBe(main);
-    expect(current.provideBackgroundTips().packageName).toBe("ide-jdtls");
+    assert.notEqual(current, main);
+    assert.equal(current.provideBackgroundTips().packageName, "ide-jdtls");
   });
-  it("reports missing dependencies through the hub", async () => {
-    spyOn(require("../lib/server"), "resolveServer").and.resolveTo(null);
-    const missing = jasmine.createSpy("missing");
+  it("reports missing dependencies through the hub", async (t) => {
+    t.mock.method(require("../../lib/server"), "resolveServer", async () => null);
+    const missing = mock.fn();
     let registered;
     const registration = main.consumeIde({
       registerAdapter(value) {
@@ -472,8 +504,8 @@ describe("ide-jdtls service edges and settings", () => {
       reportMissingServer: missing,
     });
     try {
-      expect(await registered.resolveServer({ rootPath: "/project" })).toBeNull();
-      expect(missing.calls.mostRecent().args[0]).toBe("ide-jdtls");
+      assert.equal(await registered.resolveServer({ rootPath: "/project" }), null);
+      assert.equal(missing.mock.calls.at(-1).arguments[0], "ide-jdtls");
     } finally {
       registration.dispose();
     }
