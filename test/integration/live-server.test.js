@@ -66,7 +66,14 @@ liveSuite("ide-jdtls real JDT LS protocol", () => {
   );
   it(
     "installs the checksum-verified milestone through the real managed pipeline and launches its complete tree",
-    { timeout: 180000 },
+    {
+      timeout: 180000,
+      skip:
+        !process.env.CI &&
+        !process.env.REQUIRE_JDTLS &&
+        process.env.LUMINE_TEST_MANAGED_INSTALL !== "1" &&
+        "Set LUMINE_TEST_MANAGED_INSTALL=1 to download and install the JDT LS distribution.",
+    },
     async () => {
       const packagePath = (await lumine.packages.loadPackage("ide")).path;
       const ManagedServers = require(path.join(packagePath, "lib", "managed-servers"));

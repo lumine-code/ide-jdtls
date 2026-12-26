@@ -37,6 +37,10 @@ Project source navigation is supported. JDT LS's virtual class-file documents an
 - `ide`: consumed to register and manage Eclipse JDT Language Server sessions.
 - `background-tips.provider`: provided to explain Java project import over the empty workspace.
 
+## Testing
+
+The managed installation test downloads and installs the JDT LS distribution in a temporary directory. Set `LUMINE_TEST_MANAGED_INSTALL=1` when running `npm test` locally to include it. The integration workflow enables this test with `REQUIRE_JDTLS`.
+
 ## Contributing
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
