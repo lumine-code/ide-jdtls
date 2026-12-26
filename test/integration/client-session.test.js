@@ -10,15 +10,7 @@ const javaPath =
   (process.env.JAVA_HOME &&
     path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java"));
 const liveSuite = serverDirectory && javaPath ? describe : describe.skip;
-const until = async (check, label) => {
-  const deadline = Date.now() + 120000;
-  while (Date.now() < deadline) {
-    const value = await check();
-    if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`${label} timed out`);
-};
+const until = (check, label) => globalThis.conditionPromise(check, label, 120000, 25);
 
 liveSuite("ide-jdtls actual editor routing", () => {
   let fixture, editor, paths, service, published, subscription, reloadTrace;

@@ -176,19 +176,16 @@ describe("ide-jdtls server discovery and installation", () => {
     controller.abort(reason);
     directory.resolve([wrapper]);
     await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
-    assert.deepEqual(
-      findExecutables.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(findExecutables), [
       [
-        [
-          "jdtls",
-          {
-            env,
-            platform: process.platform,
-            signal: controller.signal,
-          },
-        ],
+        "jdtls",
+        {
+          env,
+          platform: process.platform,
+          signal: controller.signal,
+        },
       ],
-    );
+    ]);
     assert.ok(!realpath.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [wrapper])));
   });
   it("selects the published configuration for every supported architecture", async () => {
@@ -324,7 +321,7 @@ describe("ide-jdtls server discovery and installation", () => {
     const reason = new DOMException("Metadata timed out", "TimeoutError");
     timeout.abort(reason);
     await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
-    assert.ok(timer.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [30000])));
+    globalThis.assertCalledWith(timer, 30000);
   });
 
   it("passes the API signal through milestone and archive metadata lookups", async (t) => {
